@@ -368,7 +368,6 @@ final class Conditions {
     private Cond conditionCall(Ast.Call call, String target, Span targetSpan) {
         Names.Entry e = c.names.resolve(Names.Space.CONDITION, call.shown());
         if (e == null) throw c.hints.unknownCall(call, Names.Space.CONDITION);
-        c.hints.spare(e, call.nameSpan());
         Data.Action action = e.action();
         List<Object> values = c.compiler.bind(action, call.args(), null, call.span());
         Map<String, Object> selection = target == null ? null : c.compiler.selection(action, target, targetSpan);

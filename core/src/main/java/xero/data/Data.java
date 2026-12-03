@@ -39,6 +39,14 @@ public final class Data {
             if (named != null && VARIABLE.equals(named.kind())) return named;
             return !args.isEmpty() && VARIABLE.equals(args.get(0).kind()) ? args.get(0) : null;
         }
+        public List<Arg> outputs() {
+            List<Arg> out = new ArrayList<>();
+            for (Arg a : args) if (VARIABLE.equals(a.kind()) && !a.list() && !plural(a.id())) out.add(a);
+            return out;
+        }
+        public boolean unpacks() {
+            return !container && outputs().size() > 1;
+        }
     }
 
     public static final String ANY = "Любое значение";

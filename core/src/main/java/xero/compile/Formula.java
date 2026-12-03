@@ -80,7 +80,7 @@ final class Formula {
             return "0";
         }
         String kind = Kinds.slot(c.kind(v));
-        if (kind != null && !kind.equals(Kinds.LIST) && !kind.equals(Kinds.MAP))
+        if (kind != null && !kind.equals(Kinds.LIST) && !kind.equals(Kinds.MAP) && !kind.equals(Kinds.VARIABLE) && c.declarations.firm(v))
             c.warning("«" + v.name() + "» — " + Kinds.lower(kind) + ": len считает списки и словари", v.span(),
                     kind.equals(Kinds.TEXT) ? "длину текста даёт text_length" : null);
         if (scope.equals("local")) c.locals.use(v.name(), v.span(), false);
@@ -208,12 +208,8 @@ final class Formula {
         if (scope.equals("local")) c.locals.use(v.name(), v.span(), false);
         c.lints.read(v.name());
         String kind = Kinds.slot(c.kind(v));
-        if (kind != null && !kind.equals(Kinds.NUMBER) && v.span() != null) {
-            if (!kind.equals(Kinds.TEXT)) throw c.stop("«" + v.name() + "» — " + Kinds.lower(kind) + ", а в формуле только числа", v.span());
-            c.warning("«" + v.name() + "» — текст: в формуле сервер поймёт его, только если там число", v.span());
-        } else if (Kinds.spatial(c.likely(v)) && v.span() != null) {
-            c.warning("«" + v.name() + "» — " + Kinds.lower(c.likely(v)) + ", а в формуле только числа: сервер даст 0", v.span());
-        }
+        if (kind != null && !kind.equals(Kinds.NUMBER) && !kind.equals(Kinds.TEXT) && v.span() != null)
+            throw c.stop("«" + v.name() + "» — " + Kinds.lower(kind) + ", а в формуле только числа", v.span());
         if (closesEarly(v.name())) return mathName(c.compiler.copied(v));
         boolean plain = v.scope() == null && v.name().matches("[A-Za-z_][A-Za-z0-9_]*") && !Texts.mathWord(v.name());
         return plain ? v.name() : "(" + placeholder(v.name(), scope) + ")";
@@ -236,6 +232,12 @@ final class Formula {
             default -> "var";
         };
         return "%" + fn + "(" + name + ")";
+    }
+
+    static String written(Ast.Str s) {
+        StringBuilder out = new StringBuilder();
+        for (Object part : s.parts()) out.append(part instanceof String literal ? literal : "\u0000");
+        return out.toString();
     }
 
     String interpolate(Ast.Str s) {
@@ -306,8 +308,12 @@ final class Formula {
     }
 
     void texts(String text, Span at, int shift) {
+        texts(text, text, at, shift);
+    }
+
+    void texts(String text, String written, Span at, int shift) {
         c.lints.text(text);
-        c.lints.parameterRead(text, at, false);
+        c.lints.parameterRead(written, at, false);
         for (Texts.Problem p : Texts.check(c.data, text, c::known)) {
             int start = Math.min(at.end() - 1, at.start() + shift + p.offset());
             c.diagnostics.add(new Diagnostic(false, p.message(), Math.max(at.start(), start), at.end(), p.hint()));

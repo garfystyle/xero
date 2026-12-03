@@ -4,10 +4,10 @@
 
 | Раздел | Действий | Условий |
 |:--|--:|--:|
-| [Игрок](player.md) | 176 | 42 |
-| [Сущность](entity.md) | 219 | 21 |
+| [Игрок](player.md) | 176 | 43 |
+| [Сущность](entity.md) | 220 | 22 |
 | [Мир](world.md) | 145 | 23 |
-| [Переменные](variable.md) | 329 | 32 |
+| [Переменные](variable.md) | 330 | 32 |
 | [Выборка](select.md) | 34 | — |
 | [Повторения](repeat.md) | 11 | — |
 | [Контроль](control.md) | 7 | — |
@@ -93,7 +93,7 @@
 | Добавить ползунок числа | [`add_number_range_dialog_input`](world.md#add_number_range_dialog_input) | Мир |
 | Добавить последнего появившегося моба | [`add_last_mob`](select.md#add_last_mob) | Выборка |
 | Добавить последнюю появившуюся сущность | [`add_last_entity`](select.md#add_last_entity) | Выборка |
-| Добавить предмет в диалоговое окно | [`add_item_dialog_body`](world.md#add_item_dialog_body) | Мир |
+| Добавить предмет | [`add_item_dialog_body`](world.md#add_item_dialog_body) | Мир |
 | Добавить рецепт выплавки | [`add_custom_cooking_recipe`](world.md#add_custom_cooking_recipe) | Мир |
 | Добавить рецепт камнереза | [`add_custom_stonecutting_recipe`](world.md#add_custom_stonecutting_recipe) | Мир |
 | Добавить рецепт крафта | [`add_custom_crafting_recipe`](world.md#add_custom_crafting_recipe) | Мир |
@@ -104,7 +104,7 @@
 | Добавить строку меню | [`add_inventory_menu_row`](player.md#add_inventory_menu_row) | Игрок |
 | Добавить сущность по имени/UUID | [`add_entity_by_name`](select.md#add_entity_by_name) | Выборка |
 | Добавить сущность по условию | [`add_entity_by_conditional`](select.md#add_entity_by_conditional) | Выборка |
-| Добавить текст в диалоговое окно | [`add_text_dialog_body`](world.md#add_text_dialog_body) | Мир |
+| Добавить текст | [`add_text_dialog_body`](world.md#add_text_dialog_body) | Мир |
 | Добавить цель события | [`add_event_target`](select.md#add_event_target) | Выборка |
 | Если местоположение внутри блока | [`location_in_block`](world.md#location_in_block) | Мир |
 | Есть траву | [`eat_grass`](entity.md#eat_grass) | Сущность |
@@ -283,7 +283,7 @@
 | Очистить контейнер | [`clear_container`](world.md#clear_container) | Мир |
 | Очистить описание манекена | [`reset_mannequin_description`](entity.md#reset_mannequin_description) | Сущность |
 | Очистить переменные | [`var.remove`](variable.md#varremove) | Переменные |
-| Очистить переменные (по именам) | [`purge`](variable.md#purge) | Переменные |
+| Очистить переменные по имени | [`purge`](variable.md#purge) | Переменные |
 | Очистить предметы | [`clear_items`](player.md#clear_items) | Игрок |
 | Очистить предметы в контейнере | [`clear_container_items`](world.md#clear_container_items) | Мир |
 | Очистить регион | [`clear_region`](world.md#clear_region) | Мир |
@@ -420,7 +420,7 @@
 | Получить размер частицы | [`get_particle_size`](variable.md#get_particle_size) | Переменные |
 | Получить расстояние между местоположениями | [`locations_distance`](variable.md#locations_distance) | Переменные |
 | Получить редкость предмета | [`get_item_rarity`](variable.md#get_item_rarity) | Переменные |
-| Получить результат рейкаста | [`ray_trace_result`](variable.md#ray_trace_result) | Переменные |
+| Получить результат рейкаста | [`raycast_result`](variable.md#raycast_result) | Переменные |
 | Получить свойство блока | [`get_block_material_property`](variable.md#get_block_material_property) | Переменные |
 | Получить силу зелья | [`get_potion_effect_amplifier`](variable.md#get_potion_effect_amplifier) | Переменные |
 | Получить силу редстоуна | [`get_block_power`](variable.md#get_block_power) | Переменные |
@@ -589,6 +589,7 @@
 | Создать словарь | [`create_map`](variable.md#create_map) | Переменные |
 | Создать словарь из значений | [`create_map_from_values`](variable.md#create_map_from_values) | Переменные |
 | Создать случайное местоположение | [`random_location`](variable.md#random_location) | Переменные |
+| Создать случайный вектор | [`get_random_vector`](variable.md#get_random_vector) | Переменные |
 | Создать снаряд Шалкера | [`spawn_shulker_bullet`](world.md#spawn_shulker_bullet) | Мир |
 | Создать список | [`create_list`](variable.md#create_list) | Переменные |
 | Создать стилизуемый текст с головой | [`create_head_object_component`](variable.md#create_head_object_component) | Переменные |
@@ -612,6 +613,8 @@
 | Сталкивается используя кастомный хитбокс | [`entity.collides_using_hitbox`](entity.md#entitycollides_using_hitbox) | Сущность |
 | Сталкивается на местоположении | [`player.collides_at_location`](player.md#playercollides_at_location) | Игрок |
 | Сталкивается на местоположении | [`entity.collides_at_location`](entity.md#entitycollides_at_location) | Сущность |
+| Сталкивается с сущностью | [`player.collides_with_entity`](player.md#playercollides_with_entity) | Игрок |
+| Сталкивается с сущностью | [`entity.collides_with_entity`](entity.md#entitycollides_with_entity) | Сущность |
 | Степень числа (^) | [`pow`](variable.md#pow) | Переменные |
 | Стоит на блоке | [`player.is_standing_on_block`](player.md#playeris_standing_on_block) | Игрок |
 | Стоит на блоке | [`entity.is_standing_on_block`](entity.md#entityis_standing_on_block) | Сущность |
@@ -738,6 +741,7 @@
 | Установить ген панды | [`set_panda_gene`](entity.md#set_panda_gene) | Сущность |
 | Установить голову игрока | [`set_player_head`](world.md#set_player_head) | Мир |
 | Установить голод | [`set_food`](player.md#set_food) | Игрок |
+| Установить горение сущности днём | [`set_should_burn_in_day`](entity.md#set_should_burn_in_day) | Сущность |
 | Установить гравитацию | [`set_gravity`](entity.md#set_gravity) | Сущность |
 | Установить границу мира игроку | [`set_world_border`](player.md#set_world_border) | Игрок |
 | Установить громкость звука | [`set_sound_volume_action`](variable.md#set_sound_volume_action) | Переменные |
@@ -761,7 +765,7 @@
 | Установить дополнительное здоровье | [`player.set_absorption_health`](player.md#playerset_absorption_health) | Игрок |
 | Установить дополнительное здоровье | [`entity.set_absorption_health`](entity.md#entityset_absorption_health) | Сущность |
 | Установить жало пчелы на игроке | [`set_bee_stingers_in_body`](player.md#set_bee_stingers_in_body) | Игрок |
-| Установить заголовок диалогового окна | [`set_dialog_title`](world.md#set_dialog_title) | Мир |
+| Установить заголовок | [`set_dialog_title`](world.md#set_dialog_title) | Мир |
 | Установить задержку для группы предметов | [`set_item_group_cooldown`](player.md#set_item_group_cooldown) | Игрок |
 | Установить задержку для поднятия | [`set_pickup_delay`](entity.md#set_pickup_delay) | Сущность |
 | Установить задержку предмета | [`set_item_cooldown`](player.md#set_item_cooldown) | Игрок |

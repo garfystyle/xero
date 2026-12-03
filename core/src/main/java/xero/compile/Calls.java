@@ -234,8 +234,9 @@ final class Calls {
         if (f == null) {
             if (quoted) {
                 String close = c.external.isEmpty() ? null : Suggest.best(name, c.external.keySet());
-                c.warning("«" + name + "» нет в этом файле — вызов уйдёт как есть", at, Suggest.meant(close),
-                        Hints.replace(nameAt, close == null ? null : Keywords.function(close)));
+                if (close != null)
+                    c.warning("«" + name + "» нет в этом файле — вызов уйдёт как есть", at, Suggest.meant(close),
+                            Hints.replace(nameAt, Keywords.function(close)));
             } else {
                 Set<String> known = new java.util.LinkedHashSet<>(c.functions.keySet());
                 known.addAll(c.processes.keySet());

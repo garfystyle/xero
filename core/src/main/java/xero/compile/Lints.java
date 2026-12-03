@@ -4,12 +4,12 @@ import xero.data.Names;
 import xero.lang.Ast;
 import xero.lang.Ast.Span;
 import xero.lang.Diagnostic;
+import xero.lang.Keywords;
 
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -20,9 +20,6 @@ final class Lints {
     private final Map<String, Site> assigned = new LinkedHashMap<>();
     private final Set<String> read = new HashSet<>();
     private final List<String> texts = new ArrayList<>();
-    private Set<String> inside;
-    private Set<String> written;
-    private int textsFrom;
     private boolean opaque;
 
     Lints(Context c) {
@@ -35,16 +32,7 @@ final class Lints {
 
     void read(String name) {
         read.add(name);
-        if (inside != null) inside.add(name);
         name(name);
-    }
-
-    void wrote(String name) {
-        if (written != null) written.add(name);
-    }
-
-    void mutated(String name) {
-        if (inside != null) inside.add(name);
     }
 
     void name(String name) {
@@ -52,11 +40,12 @@ final class Lints {
     }
 
     void parameterRead(String text, Span at, boolean quoteName) {
-        if (text == null || text.indexOf('%') < 0 || c.params.isEmpty()) return;
+        if (text == null || text.indexOf('%') < 0 || c.current == null) return;
+        Ast.Func declared = (c.current.process() ? c.processes : c.functions).getOrDefault(c.current.name(), c.current);
         java.util.regex.Matcher m = Wire.PARAMETER_READ.matcher(text);
         while (m.find()) {
             String name = m.group(1);
-            if (!c.params.containsKey(name)) continue;
+            if (declared.params().stream().noneMatch(p -> p.name().equals(name))) continue;
             String outer = c.variables.get(name);
             if (m.group().startsWith("%var(") && ("game".equals(outer) || "save".equals(outer))) continue;
             String fixed = text.replace(m.group(), "%var_line(" + name + ")");
@@ -103,27 +92,6 @@ final class Lints {
         opaque = true;
     }
 
-    void enter() {
-        inside = new HashSet<>();
-        written = new HashSet<>();
-        textsFrom = texts.size();
-    }
-
-    void leave(Ast.Func f) {
-        for (Ast.Param p : f.params()) {
-            if (failed() || inside.contains(p.name()) || reference(p) && written.contains(p.name())
-                    || mentioned(p.name(), textsFrom)) continue;
-            c.warning(written.contains(p.name()) ? "«" + p.name() + "» задана, но нигде не читается"
-                    : "параметр «" + p.name() + "» не используется", p.span());
-        }
-        inside = null;
-        written = null;
-    }
-
-    private static boolean reference(Ast.Param p) {
-        return p.type() != null && "variable".equals(Declarations.PARAM_TYPES.get(p.type().toLowerCase(Locale.ROOT)));
-    }
-
     private boolean failed() {
         for (Diagnostic d : c.diagnostics) if (d.error()) return true;
         return false;
@@ -135,15 +103,39 @@ final class Lints {
             String name = e.getKey();
             String scope = c.variables.get(name);
             if (read.contains(name) || c.declared.contains(name) || name.startsWith(Wire.TEMP) || name.indexOf('%') >= 0
-                    || !("local".equals(scope) || "line".equals(scope)) || mentioned(name, 0)) continue;
+                    || !("local".equals(scope) || "line".equals(scope)) || mentioned(name)) continue;
+            String meant = misspelled(name);
+            if (meant == null) continue;
             Span at = e.getValue().at();
-            c.diagnostics.add(new Diagnostic(false, "«" + name + "» задана, но нигде не читается", at.start(), at.end(), null)
-                    .in(e.getValue().file()));
+            c.diagnostics.add(new Diagnostic(false, "«" + name + "» задана, но нигде не читается", at.start(), at.end(),
+                    Suggest.meant(meant), Hints.replace(at, Keywords.name(meant))).in(e.getValue().file()));
         }
     }
 
-    private boolean mentioned(String name, int from) {
-        for (int i = from; i < texts.size(); i++) if (word(texts.get(i), name)) return true;
+    private String misspelled(String name) {
+        if (name.length() < 4) return null;
+        String best = null;
+        int bestDistance = name.length() <= 6 ? 1 : 2;
+        for (String other : new java.util.TreeSet<>(read)) {
+            if (other.equals(name) || other.startsWith(Wire.TEMP) || other.indexOf('%') >= 0 || digitless(other).equals(digitless(name)))
+                continue;
+            int d = Suggest.distance(name.toLowerCase(java.util.Locale.ROOT), other.toLowerCase(java.util.Locale.ROOT));
+            if (d <= bestDistance && (best == null || d < bestDistance)) {
+                best = other;
+                bestDistance = d;
+            }
+        }
+        return best;
+    }
+
+    private static String digitless(String name) {
+        StringBuilder out = new StringBuilder();
+        for (char ch : name.toCharArray()) if (!Character.isDigit(ch)) out.append(ch);
+        return out.toString();
+    }
+
+    private boolean mentioned(String name) {
+        for (String text : texts) if (word(text, name)) return true;
         return false;
     }
 

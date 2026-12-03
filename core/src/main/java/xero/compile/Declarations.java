@@ -53,6 +53,7 @@ final class Declarations {
     private final List<Assigned> filled = new ArrayList<>();
     private final Map<String, Spot> writtenAt = new LinkedHashMap<>();
     private final Map<String, String> stated = new LinkedHashMap<>();
+    private final Set<String> firm = new LinkedHashSet<>();
     private final Map<Ast.Item, Map<String, String>> lineScoped = new java.util.IdentityHashMap<>();
     private final Map<Map<String, String>, Map<String, String>> lineKinds = new java.util.IdentityHashMap<>();
     private final Map<Map<String, String>, Map<String, String>> ownKinds2 = new java.util.IdentityHashMap<>();
@@ -386,12 +387,24 @@ final class Declarations {
             return;
         }
         String kind = Kinds.ofParam(shape);
+        if (kind != null) firm.add(name);
         if (own.containsKey(name)) {
             assign(name, null, kind, false);
             return;
         }
         String before = stated.putIfAbsent(name, kind);
         if (before != null && !before.equals(kind)) stated.put(name, "?");
+    }
+
+    boolean firm(Ast.Var v) {
+        if (v.scope() == null && c.params.containsKey(v.name())) {
+            if (c.paramKinds.get(v.name()) == null || c.current == null) return false;
+            Map<String, String> mine = lineScoped.get(c.current);
+            int writes = 0;
+            for (Assigned a : inside) if (a.params() == mine && a.name().equals(v.name())) writes++;
+            return writes <= 1;
+        }
+        return firm.contains(v.name());
     }
 
     private void slot(String name, String kind) {
@@ -632,10 +645,13 @@ final class Declarations {
                     }
                 }
                 case Ast.MultiAssign m -> {
+                    List<Data.Arg> outputs = outputs(m);
                     for (int n = 0; n < m.names().size(); n++) {
+                        if (outputs != null && (m.names().get(n).equals("_") || n >= outputs.size())) continue;
                         if (m.scope() != null) scoped(m.names().get(n), m.scope(), m.nameSpans().get(n));
                         else plain.add(m.names().get(n));
-                        assign(m.names().get(n), m.names().size() == m.values().size() ? m.values().get(n) : null);
+                        if (outputs != null) assign(m.names().get(n), null, c.data.returned(outputsOf(m), outputs.get(n)), false);
+                        else assign(m.names().get(n), m.names().size() == m.values().size() ? m.values().get(n) : null);
                         if (m.scope() == null && !own.containsKey(m.names().get(n))) c.lints.assigned(m.names().get(n), m.nameSpans().get(n));
                     }
                 }
@@ -645,6 +661,7 @@ final class Declarations {
                 }
                 case Ast.Run r -> {
                     writtenVariables(r.call(), plain);
+                    passedVariables(r.call());
                     slots(r.call(), false);
                     changedInPlace(r.call());
                     collect(r.body(), plain);
@@ -674,6 +691,19 @@ final class Declarations {
         }
     }
 
+    private Data.Action outputsOf(Ast.MultiAssign m) {
+        if (m.values().size() != 1 || m.names().size() < 2 || !(m.values().get(0) instanceof Ast.Call call) || c.userCall(call))
+            return null;
+        if (call.qualifier() == null && (Wire.VALUES.contains(call.name()) || c.formula.mathCall(call))) return null;
+        Names.Entry e = c.names.resolve(Names.Space.ACTION, call.shown());
+        return e != null && e.action().unpacks() ? e.action() : null;
+    }
+
+    private List<Data.Arg> outputs(Ast.MultiAssign m) {
+        Data.Action a = outputsOf(m);
+        return a == null ? null : a.outputs();
+    }
+
     private void writtenVariables(Expr call, Set<String> plain) {
         Expr inner = call instanceof Ast.Targeted t ? t.inner() : call;
         if (!(inner instanceof Ast.Call cl) || c.userCall(cl)) return;
@@ -694,6 +724,27 @@ final class Declarations {
                 if (v.scope() == null) plain.add(v.name());
                 assign(v.name(), null, c.data.returned(e.action(), target), false);
             }
+            if (target != null && Data.VARIABLE.equals(target.kind()) && a.value() instanceof Ast.ListLit l)
+                for (Expr item : l.items()) if (item instanceof Ast.Var v && v.scope() == null) assign(v.name(), null);
+        }
+    }
+
+    private void passedVariables(Expr call) {
+        Expr inner = call instanceof Ast.Targeted t ? t.inner() : call;
+        if (!(inner instanceof Ast.Call cl) || !c.userCall(cl)) return;
+        Ast.Func f = c.line(cl.qualifier() != null ? cl.shown() : cl.name());
+        if (f == null) return;
+        int positional = 0;
+        for (Arg a : cl.args()) {
+            Ast.Param target = null;
+            if (a.name() == null) {
+                if (positional < f.params().size()) target = f.params().get(positional);
+                positional++;
+            } else {
+                for (Ast.Param p : f.params()) if (p.name().equals(a.name())) target = p;
+            }
+            if (target == null || target.type() == null || !(a.value() instanceof Ast.Var v) || v.scope() != null) continue;
+            if ("variable".equals(PARAM_TYPES.get(target.type().toLowerCase(Locale.ROOT)))) assign(v.name(), null);
         }
     }
 

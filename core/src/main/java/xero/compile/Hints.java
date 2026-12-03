@@ -93,14 +93,6 @@ final class Hints {
         return c.stop(message, call.nameSpan(), hint, replace(whole, found.names()));
     }
 
-    void spare(Names.Entry e, Span at) {
-        if (!e.action().alias()) return;
-        Names.Entry live = c.names.byId(e.live());
-        c.warning("«" + e.name() + "» — запасной id " + e.action().id()
-                + "; из палитры сервер ставит " + e.live() + " («" + (live.bare() ? live.name() : live.qualified())
-                + "»)", at);
-    }
-
     static List<Diagnostic.Fix> replace(Span at, String text) {
         return text == null || at == null ? List.of() : List.of(Diagnostic.Fix.replace(at.start(), at.end(), text));
     }

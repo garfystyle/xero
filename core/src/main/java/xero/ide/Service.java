@@ -299,8 +299,8 @@ public final class Service {
         Names.Entry e = names.resolve(Names.Space.ACTION, c.shown());
         if (e == null) e = names.resolve(Names.Space.CONDITION, c.shown());
         if (e == null) return out;
-        Data.Arg result = w.assigned.contains(c) ? e.action().result() : null;
-        for (Data.Arg arg : e.action().args()) if (arg != result) out.add(arg.id());
+        List<Data.Arg> skipped = skipped(e.action(), w.assigned.contains(c), w.unpacked.contains(c));
+        for (Data.Arg arg : e.action().args()) if (!skipped.contains(arg)) out.add(arg.id());
         for (Data.Setting s : e.action().settings()) out.add(s.id());
         return out;
     }
@@ -311,9 +311,7 @@ public final class Service {
         for (Occ o : w.occs) {
             if (o.role() == Role.OPTION) out.add(new Mark(o.start(), o.end(), OPTION_MARK));
             if (o.role() != Role.VAR) continue;
-            String scope = w.pinned.get(o.start());
-            if (scope == null) scope = w.scopes.getOrDefault(o.name(), "local");
-            out.add(new Mark(o.start(), o.end(), scope));
+            out.add(new Mark(o.start(), o.end(), scopeAt(w, o)));
         }
         return out;
     }
@@ -325,7 +323,7 @@ public final class Service {
         return switch (o.role()) {
             case ACTION -> actionDoc(names.byId(o.action().id()));
             case FUNC_CALL, FUNC_DECL -> o.func() == null ? null : doc(text, o.func());
-            case VAR -> variableDoc(w, o.name());
+            case VAR -> "Переменная `" + o.name() + "`" + scopeWord(scopeAt(w, o)).replace(" · ", " — ");
             case EVENT -> data.events().containsKey(o.name()) ? eventDoc(data.events().get(o.name())) : null;
             case VALUE -> data.gameValues().containsKey(o.name()) ? valueDoc(data.gameValues().get(o.name())) : null;
             case ARG -> argDoc(o.action(), o.name());
@@ -525,7 +523,7 @@ public final class Service {
         }
         Data.Action called = open == null || open.callee() == null ? null : data.actions().get(open.action());
         List<Item> words = called == null || open.named() != null ? List.of() : words(called, open);
-        if (!words.isEmpty() && open.args() >= slots(called, open.assigned())) {
+        if (!words.isEmpty() && open.args() >= slots(called, open.assigned(), open.unpacked())) {
             List<Item> only = new ArrayList<>(words);
             for (Data.Setting s : called.settings())
                 if (!open.given().contains(s.id())) only.add(new Item(s.id(), "field", s.label(), argDoc(called, s.id()), false, 0));
@@ -560,8 +558,13 @@ public final class Service {
         return out;
     }
 
-    private static int slots(Data.Action action, boolean assigned) {
-        return action.args().size() - (assigned && action.result() != null ? 1 : 0);
+    private static int slots(Data.Action action, boolean assigned, boolean unpacked) {
+        return action.args().size() - skipped(action, assigned, unpacked).size();
+    }
+
+    private static List<Data.Arg> skipped(Data.Action action, boolean assigned, boolean unpacked) {
+        if (unpacked && action.unpacks()) return action.outputs();
+        return assigned && action.result() != null ? List.of(action.result()) : List.of();
     }
 
     private static List<Item> words(Data.Action action, Open open) {
@@ -583,8 +586,8 @@ public final class Service {
         return out;
     }
 
-    private record Open(Token bracket, String callee, String action, int args, boolean assigned, String named,
-                        Set<String> given) {}
+    private record Open(Token bracket, String callee, String action, int args, boolean assigned, boolean unpacked,
+                        String named, Set<String> given) {}
 
     private static List<Integer> unclosed(List<Token> before) {
         List<Integer> stack = new ArrayList<>();
@@ -620,7 +623,7 @@ public final class Service {
 
     private Open open(List<Token> before, int at) {
         Token bracket = before.get(at);
-        Open none = new Open(bracket, null, null, 0, false, null, Set.of());
+        Open none = new Open(bracket, null, null, 0, false, false, null, Set.of());
         if (!bracket.is("(") || at == 0) return none;
         Token name = before.get(at - 1);
         if (name.kind() != Token.Kind.IDENT && name.kind() != Token.Kind.NAME) return none;
@@ -634,6 +637,7 @@ public final class Service {
         }
         if (head >= 2 && before.get(head - 1).kind() == Token.Kind.IDENT && before.get(head - 2).is("@")) head -= 2;
         boolean assigned = head >= 1 && before.get(head - 1).is("=");
+        boolean unpacked = assigned && head >= 3 && before.get(head - 3).is(",");
         int index = 0, nested = 0, segment = at + 1;
         Set<String> given = new LinkedHashSet<>();
         for (int i = at + 1; i < before.size(); i++) {
@@ -651,7 +655,7 @@ public final class Service {
                 && before.get(segment + 1).is(":") ? before.get(segment).text() : null;
         Names.Entry e = names.resolve(Names.Space.ACTION, callee);
         if (e == null) e = names.resolve(Names.Space.CONDITION, callee);
-        return new Open(bracket, callee, e == null ? null : e.action().id(), index, assigned, named, given);
+        return new Open(bracket, callee, e == null ? null : e.action().id(), index, assigned, unpacked, named, given);
     }
 
     private static boolean enchantmentsAt(List<Token> before) {
@@ -760,7 +764,7 @@ public final class Service {
         for (Occ o : w.occs) {
             if (o.role() != Role.VAR || o.start() == typing || !seen.add(o.name())) continue;
             String shown = Keywords.name(o.name());
-            out.add(new Item(shown, "variable", "переменная" + scopeOf(w, o.name()), null, false, 0));
+            out.add(new Item(shown, "variable", "переменная" + scopeWord(scopeAt(w, o)), null, false, 0));
         }
         for (String name : shared.keySet())
             if (seen.add(name)) out.add(new Item(Keywords.name(name), "variable", "переменная" + scopeOf(w, name), null, false, 0));
@@ -939,7 +943,10 @@ public final class Service {
         final List<Ast.Call> items = new ArrayList<>();
         final List<Ast.Call> calls = new ArrayList<>();
         final Set<Ast.Call> assigned = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+        final Set<Ast.Call> unpacked = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
         final Map<Integer, String> pinned = new LinkedHashMap<>();
+        final Set<String> line = new LinkedHashSet<>();
+        final Map<Integer, String> lineAt = new LinkedHashMap<>();
         final Map<Integer, Data.Setting> words = new LinkedHashMap<>();
         final Set<Occ> reads = new LinkedHashSet<>();
         final Set<Occ> guessed = new LinkedHashSet<>();
@@ -954,18 +961,22 @@ public final class Service {
         for (Ast.Item item : file.items()) {
             switch (item) {
                 case Ast.Event e -> {
+                    int from = w.occs.size();
                     w.occs.add(new Occ(Role.EVENT, e.name(), e.nameSpan().start(), e.nameSpan().end(), null, null));
                     block(w, e.body());
+                    lineScoped(w, from);
                 }
                 case Ast.Func f -> {
+                    int from = w.occs.size();
                     w.occs.add(new Occ(Role.FUNC_DECL, f.name(), f.nameSpan().start(), f.nameSpan().end(), null, f));
                     for (Ast.Decorator d : f.decorators()) for (Ast.Arg a : d.args()) expr(w, a.value(), false);
                     for (Ast.Param p : f.params()) {
                         w.occs.add(new Occ(Role.VAR, p.name(), p.span().start(), p.span().end(), null, null));
-                        w.scopes.putIfAbsent(p.name(), "line");
+                        w.line.add(p.name());
                         if (p.fallback() != null) expr(w, p.fallback(), false);
                     }
                     block(w, f.body());
+                    lineScoped(w, from);
                 }
                 case Ast.Const k -> {
                     w.occs.add(new Occ(Role.VAR, k.name(), k.nameSpan().start(), k.nameSpan().end(), null, null));
@@ -1001,7 +1012,7 @@ public final class Service {
 
     private void markers(Walk w, Ast.Call c, Data.Action action, Map<Ast.Arg, Boolean> out) {
         List<Data.Setting> settings = action.settings();
-        int slots = slots(action, w.assigned.contains(c));
+        int slots = slots(action, w.assigned.contains(c), w.unpacked.contains(c));
         Set<String> taken = new LinkedHashSet<>();
         int positional = 0;
         for (Ast.Arg a : c.args()) {
@@ -1030,6 +1041,23 @@ public final class Service {
         return last;
     }
 
+    private static void declare(Walk w, String name, String scope) {
+        if ("line".equals(scope)) w.line.add(name);
+        else w.scopes.putIfAbsent(name, scope);
+    }
+
+    private static void lineScoped(Walk w, int from) {
+        for (Occ o : w.occs.subList(from, w.occs.size()))
+            if (w.line.contains(o.name()) && !w.pinned.containsKey(o.start())) w.lineAt.put(o.start(), "line");
+        w.line.clear();
+    }
+
+    private static String scopeAt(Walk w, Occ o) {
+        String scope = w.pinned.get(o.start());
+        if (scope == null) scope = w.lineAt.get(o.start());
+        return scope != null ? scope : w.scopes.getOrDefault(o.name(), "local");
+    }
+
     private void block(Walk w, Ast.Block b) {
         if (b == null) return;
         for (Ast.Stmt s : b.stmts()) stmt(w, s);
@@ -1043,23 +1071,25 @@ public final class Service {
             }
             case Ast.Assign a -> {
                 w.occs.add(new Occ(Role.VAR, a.name(), a.nameSpan().start(), a.nameSpan().end(), null, null));
-                if (a.scope() != null && !a.pinned()) w.scopes.putIfAbsent(a.name(), a.scope());
+                if (a.scope() != null && !a.pinned()) declare(w, a.name(), a.scope());
                 if (a.pinned()) w.pinned.put(a.nameSpan().start(), a.scope());
                 Ast.Expr value = a.value() instanceof Ast.Targeted t ? t.inner() : a.value();
                 if (value instanceof Ast.Call call) w.assigned.add(call);
                 expr(w, a.value(), false);
             }
             case Ast.MultiAssign m -> {
+                if (m.values().size() == 1 && m.names().size() > 1 && m.values().get(0) instanceof Ast.Call call) w.unpacked.add(call);
                 for (int i = 0; i < m.names().size(); i++) {
+                    if (m.names().get(i).equals("_")) continue;
                     w.occs.add(new Occ(Role.VAR, m.names().get(i), m.nameSpans().get(i).start(), m.nameSpans().get(i).end(), null, null));
-                    if (m.scope() != null) w.scopes.putIfAbsent(m.names().get(i), m.scope());
+                    if (m.scope() != null) declare(w, m.names().get(i), m.scope());
                 }
                 for (Ast.Expr e : m.values()) expr(w, e, false);
             }
             case Ast.Declare d -> {
                 Token name = lastToken(w.text, d.span());
                 if (name != null) w.occs.add(new Occ(Role.VAR, d.name(), name.start(), name.end(), null, null));
-                w.scopes.putIfAbsent(d.name(), d.scope());
+                declare(w, d.name(), d.scope());
             }
             case Ast.If i -> {
                 for (Ast.Branch br : i.branches()) {
@@ -1195,7 +1225,10 @@ public final class Service {
     }
 
     private String scopeOf(Walk w, String name) {
-        String scope = w.scopes.get(name);
+        return scopeWord(w.scopes.get(name));
+    }
+
+    private static String scopeWord(String scope) {
         return switch (scope == null ? "" : scope) {
             case "game" -> " · игровая";
             case "save" -> " · сохранённая";
@@ -1203,10 +1236,6 @@ public final class Service {
             case "const" -> " · постоянная";
             default -> " · локальная";
         };
-    }
-
-    private String variableDoc(Walk w, String name) {
-        return "Переменная `" + name + "`" + scopeOf(w, name).replace(" · ", " — ");
     }
 
     private static String functionDoc(String text, Ast.Func f) {
@@ -1309,9 +1338,9 @@ public final class Service {
             if (e == null) e = names.resolve(Names.Space.CONDITION, c.callee());
             if (e == null) return null;
             Data.Action a = e.action();
-            Data.Arg result = c.assigned() ? a.result() : null;
+            List<Data.Arg> skipped = skipped(a, c.assigned(), c.unpacked());
             for (Data.Arg arg : a.args()) {
-                if (arg == result) continue;
+                if (skipped.contains(arg)) continue;
                 params.add(arg.id() + ": " + (arg.label().isEmpty() ? arg.kind() : arg.label()) + (arg.list() ? "…" : ""));
                 keys.add(arg.id());
             }

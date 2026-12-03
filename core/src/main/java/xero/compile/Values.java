@@ -313,7 +313,7 @@ final class Values {
             throw c.stop("components — это {компонент: значение, …}", e.span());
         Map<String, Data.Component> known = c.data.minecraft().components();
         for (String k : comps.entries().keySet()) {
-            String full = ItemSpec.namespaced(k);
+            String full = ItemSpec.namespaced(k.startsWith("!") ? k.substring(1) : k);
             if (known.isEmpty() || known.containsKey(full)) continue;
             List<String> bare = new ArrayList<>();
             for (String x : known.keySet()) bare.add(x.substring("minecraft:".length()));
@@ -525,8 +525,6 @@ final class Values {
             double a = literal(e);
             if (a != Math.rint(a) || a > Integer.MAX_VALUE || a < Integer.MIN_VALUE)
                 c.error("уровень зелья — целое число: 0 — первый уровень", e.span());
-            else if (a < 0 || a > 255)
-                c.warning("уровень зелья вне 0–255 — как его поймёт сервер, не проверено", e.span());
             amplifier = (int) a;
         }
         return obj("type", "potion", "potion", id, "duration", duration, "amplifier", amplifier);

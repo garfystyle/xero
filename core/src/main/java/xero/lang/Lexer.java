@@ -281,7 +281,6 @@ public final class Lexer {
         }
         String value = text.substring(pos, close);
         pos = close + 1;
-        if (value.isEmpty()) diagnostics.add(Diagnostic.warning("пустое имя в ``: так бывает только в старом коде", start, pos));
         if (value.contains("${")) diagnostics.add(new Diagnostic(false, "в имени ${…} не подставляется: имя будет буквальным", start, pos,
                 "значение в имя подставляет плейсхолдер: `монеты %var_local(ник)`"));
         add(Token.Kind.NAME, value, null, start, null);

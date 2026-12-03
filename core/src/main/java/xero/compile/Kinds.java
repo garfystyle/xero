@@ -51,9 +51,7 @@ final class Kinds {
         if (value.equals(TEXT)) {
             switch (slot) {
                 case NUMBER -> {
-                    if (text == null) return new Problem(false,
-                            "текстовое значение в «" + lower(slot) + "»: сервер поймёт его, только если там число", null);
-                    if (Texts.numeric(text) || text.contains("%")) return null;
+                    if (text == null || Texts.numeric(text) || text.contains("%")) return null;
                     return new Problem(true, "«" + text + "» — не число",
                             "сервер остановит строку: «Ожидал аргумент … с типом Число, но получил Текст»; пиши " + EXAMPLES.get(NUMBER));
                 }

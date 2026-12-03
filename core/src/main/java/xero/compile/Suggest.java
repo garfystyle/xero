@@ -42,7 +42,7 @@ final class Suggest {
         return best == null ? null : "возможно, вы имели в виду «" + best + "»";
     }
 
-    private static int distance(String a, String b) {
+    static int distance(String a, String b) {
         int[][] d = new int[a.length() + 1][b.length() + 1];
         for (int i = 0; i <= a.length(); i++) d[i][0] = i;
         for (int j = 0; j <= b.length(); j++) d[0][j] = j;

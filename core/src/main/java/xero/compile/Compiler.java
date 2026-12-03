@@ -283,7 +283,6 @@ public final class Compiler {
     private Map<String, Object> function(Ast.Func f, int position) {
         c.current = f;
         c.locals.enter(f);
-        c.lints.enter();
         c.flags = 0;
         Map<String, String> own = new LinkedHashMap<>(c.declarations.lineScoped(f));
         Ast.Func declared = (f.process() ? c.processes : c.functions).getOrDefault(f.name(), f);
@@ -299,7 +298,6 @@ public final class Compiler {
             ops.add(setValue(param, param));
         }
         ops.addAll(block(f.body()));
-        c.lints.leave(f);
         if (c.returning.contains(f.name()) && !Declarations.alwaysReturns(f.body()))
             c.warning("«" + f.name() + "» может дойти до конца без return — тогда вызов получит прошлое значение",
                     f.nameSpan(), "допиши return … в конце");
@@ -367,7 +365,9 @@ public final class Compiler {
             case Ast.Declare d -> c.lints.name(d.name());
             case Ast.MultiAssign m -> {
                 if (m.values().size() == 1 && m.names().size() > 1) {
-                    unpack(m, ops);
+                    Data.Action outputs = unpacking(m.values().get(0));
+                    if (outputs != null) unpackOutputs(m, outputs, (Ast.Call) m.values().get(0), ops);
+                    else unpack(m, ops);
                     return;
                 }
                 if (m.names().size() != m.values().size()) {
@@ -549,7 +549,6 @@ public final class Compiler {
             throw c.stop("«" + call.name() + "(…)» — это значение, его передают в аргумент", call.nameSpan());
         Names.Entry e = c.names.resolve(Names.Space.ACTION, call.shown());
         if (e == null) throw c.hints.unknownCall(call, Names.Space.ACTION);
-        c.hints.spare(e, call.nameSpan());
         return e.action();
     }
 
@@ -576,21 +575,33 @@ public final class Compiler {
     }
 
     List<Object> bind(Data.Action action, List<Arg> given, Ast.Var into, Span at) {
+        return bind(action, given, into, null, at);
+    }
+
+    private List<Object> bind(Data.Action action, List<Arg> given, Ast.Var into, List<Ast.Var> outs, Span at) {
         Map<String, Expr> bound = new LinkedHashMap<>();
         List<Arg> args = given;
         List<Data.Arg> list = action.args();
         List<Data.Arg> order = new ArrayList<>(list);
         List<Data.Setting> settings = action.settings();
         int positional = 0;
+        if (outs != null) {
+            List<Data.Arg> all = action.outputs();
+            for (int n = 0; n < outs.size(); n++) if (outs.get(n) != null) bound.put(all.get(n).id(), outs.get(n));
+            order.removeAll(all);
+        }
         if (into != null) {
             Data.Arg result = action.result();
+            if (result == null && action.unpacks())
+                throw c.stop("«" + Names.shortName(action.id()) + "» пишет в несколько переменных — перечисли их слева: "
+                        + outputNames(action) + " = " + Names.shortName(action.id()) + "(…)", at,
+                        "ненужные пропускают знаком _, лишние в конце можно не писать");
             if (result == null)
                 throw c.stop("«" + Names.shortName(action.id()) + "» ничего не записывает в переменную", at);
             bound.put(result.id(), into);
             order.remove(result);
             if (repeatsTarget(action, args, into)) {
                 args = args.subList(1, args.size());
-                c.lints.mutated(into.name());
             } else if (skipsExtra(action, order, args, into)) order.remove(0);
         }
         for (Arg a : args) {
@@ -623,7 +634,6 @@ public final class Compiler {
                                         : "есть: " + String.join(", ", all), Hints.replace(a.nameSpan(), close));
                         continue;
                     }
-                    c.warning("аргумента «" + a.name() + "» нет в данных — уйдёт как есть", a.nameSpan());
                 }
             }
             if (bound.containsKey(key)) {
@@ -850,15 +860,7 @@ public final class Compiler {
     private Op vectorOp(Ast.Binary b, String wanted) {
         Op op = vectorOp(b, likelyKind(b.left()), likelyKind(b.right()), wanted);
         if (op == null) return vectorOp(b, kindOf(b.left()), kindOf(b.right()), null);
-        if (op.action().id().equals("set_variable_add_vectors") && !Kinds.VECTOR.equals(wanted)) warnUnsure(b);
         return op;
-    }
-
-    private void warnUnsure(Ast.Binary b) {
-        Expr side = likelyKind(b.left()) == null ? b.left() : likelyKind(b.right()) == null ? b.right() : null;
-        if (!(side instanceof Ast.Var v) || c.constant(v) != null) return;
-        c.warning("не понятно, «" + v.name() + "» — место или вектор: собрано как сумма векторов", v.span(),
-                c.params.containsKey(v.name()) ? "допиши вид параметра: " + v.name() + ": location" : "объяви вид: save " + v.name() + ": location");
     }
 
     private Op shifted(Expr location, Expr vector) {
@@ -962,6 +964,7 @@ public final class Compiler {
     private void flow(Ast.Var v, String slot) {
         String known = Kinds.slot(c.shown(v));
         if (known == null || known.equals(Kinds.LIST) || known.equals(Kinds.VARIABLE) || slot.equals(Data.VARIABLE)) return;
+        if (!c.declarations.firm(v)) return;
         Kinds.Problem p = Kinds.check(slot, known, null);
         if (p == null) return;
         c.warning(p.error() ? "«" + v.name() + "» — " + Kinds.lower(known) + ", а здесь нужно «" + Kinds.lower(slot) + "»" : p.message(),
@@ -997,7 +1000,7 @@ public final class Compiler {
                     obj("type", "number", "number", num(c.finite(-c.number(n), u.span())));
             case Ast.Str s when s.interpolated() -> {
                 String built = c.formula.interpolate(s);
-                c.formula.texts(built, s.span(), 0);
+                c.formula.texts(built, Formula.written(s), s.span(), 0);
                 yield text(built, Context.parsing(s.prefix()));
             }
             case Ast.Str s -> {
@@ -1054,7 +1057,6 @@ public final class Compiler {
         }
         if (scope.equals("local")) c.locals.use(v.name(), v.span(), Data.VARIABLE.equals(kind));
         if (v != c.writing && !c.outputs.contains(v)) c.lints.read(v.name());
-        else c.lints.wrote(v.name());
         c.lints.name(v.name());
         c.lints.parameterRead(v.name(), v.span(), true);
         return obj("type", "variable", "variable", v.name(), "scope", scope);
@@ -1367,6 +1369,40 @@ public final class Compiler {
         ops.add(obj("action", action.id(), "values", outputs(vars, () -> bind(action, List.of(named("variables", into), named("list", value)), null, m.span()))));
     }
 
+    private Data.Action unpacking(Expr value) {
+        if (!(value instanceof Ast.Call call) || c.userCall(call) || c.values.built(call)) return null;
+        if (call.qualifier() == null && (Wire.VALUES.contains(call.name()) || c.formula.mathCall(call))) return null;
+        Names.Entry e = c.names.resolve(Names.Space.ACTION, call.shown());
+        return e != null && e.action().unpacks() ? e.action() : null;
+    }
+
+    private static String outputNames(Data.Action action) {
+        List<String> ids = new ArrayList<>();
+        for (Data.Arg a : action.outputs()) ids.add(a.id());
+        return String.join(", ", ids);
+    }
+
+    private void unpackOutputs(Ast.MultiAssign m, Data.Action action, Ast.Call call, List<Object> ops) {
+        int outputs = action.outputs().size();
+        if (m.names().size() > outputs) {
+            c.error("«" + Names.shortName(action.id()) + "» пишет в " + outputs + " переменных (" + outputNames(action)
+                    + "), а слева их " + m.names().size(), m.span());
+            return;
+        }
+        List<Ast.Var> outs = new ArrayList<>();
+        List<Expr> vars = new ArrayList<>();
+        for (int n = 0; n < m.names().size(); n++) {
+            if (m.names().get(n).equals("_")) {
+                outs.add(null);
+                continue;
+            }
+            Ast.Var v = new Ast.Var(m.names().get(n), false, m.nameSpans().get(n));
+            outs.add(v);
+            vars.add(v);
+        }
+        ops.add(obj("action", action.id(), "values", outputs(vars, () -> bind(action, call.args(), null, outs, call.span()))));
+    }
+
     private <T> T outputs(List<Expr> vars, Supplier<T> work) {
         for (Expr v : vars) if (v instanceof Ast.Var var) c.outputs.add(var);
         try {
@@ -1411,7 +1447,6 @@ public final class Compiler {
                     ? List.of(named("list", v), named("number", target.index()), named("value", value))
                     : List.of(named("map", v), named("key", target.index()), named("value", cell));
             out.add(obj("action", action.id(), "values", bind(action, args, v, target.span())));
-            c.lints.mutated(v.name());
             return;
         }
         if (target.target() instanceof Ast.Index inner) {

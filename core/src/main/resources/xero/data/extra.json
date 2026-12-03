@@ -1,8 +1,5 @@
 {
-  "events": {
-    "player_anticheat_flag": "Событие игрока|Античит засёк игрока",
-    "player_vehicle_move": "Событие игрока|Игрок передвигается на транспорте"
-  },
+  "events": {},
   "actions": {
     "player_send_hover": {
       "k": "Действие над игроком|Отправить сообщение с наведением",
@@ -65,7 +62,8 @@
       "set_variable_get_midpoint_between_vectors",
       "set_variable_hadamard_vector_product",
       "set_variable_get_location_direction",
-      "set_variable_get_particle_offset"
+      "set_variable_get_particle_offset",
+      "set_variable_get_random_vector"
     ],
     "Местоположение": [
       "set_variable_set_all_coordinates",
@@ -91,7 +89,9 @@
       "repeat_on_sphere",
       "select_filter_by_raycast",
       "set_variable_ray_trace_result.variable_for_hit_location",
-      "set_variable_ray_trace_result.variable_for_hit_block_location"
+      "set_variable_ray_trace_result.variable_for_hit_block_location",
+      "set_variable_raycast_result.hit_location",
+      "set_variable_raycast_result.hit_block_location"
     ]
   },
   "named": {

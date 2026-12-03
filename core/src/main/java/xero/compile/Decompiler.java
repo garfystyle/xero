@@ -646,7 +646,7 @@ public final class Decompiler {
         String in = selection == null ? membership(a, bound) : null;
         if (in != null) return (inverted ? "not " : "") + in;
         String target = selection == null ? "" : target(a, selection);
-        return (inverted ? "not " : "") + target + actionName(a) + "(" + args(a, values, bound, false, null) + ")";
+        return (inverted ? "not " : "") + target + actionName(a) + "(" + args(a, values, bound, false, Set.of()) + ")";
     }
 
     private String pairs(Data.Action a, Map<String, Object> bound, boolean inverted) {
@@ -767,7 +767,7 @@ public final class Decompiler {
             String sugar = sugar(a, bound);
             if (sugar != null) return sugar;
         }
-        return target + actionName(a) + "(" + args(a, values, bound, true, null) + ")" + body;
+        return target + actionName(a) + "(" + args(a, values, bound, true, Set.of()) + ")" + body;
     }
 
     private String loop(Data.Action a, Map<String, Object> op, List<Object> values, String body) {
@@ -857,6 +857,8 @@ public final class Decompiler {
     private String sugar(Data.Action a, Map<String, Object> bound) {
         if (a.id().equals("set_variable_multiple")) return multiple(bound);
         if (a.id().equals("set_variable_destructure_list")) return destructure(bound);
+        String outputs = outputs(a, bound);
+        if (outputs != null) return outputs;
         String picks = picks(a, bound);
         if (picks != null) return picks;
         String built = builtLiteral(a, bound);
@@ -897,7 +899,7 @@ public final class Decompiler {
         if (a.category() != Category.VARIABLE) return null;
         Map<String, Object> rest = new LinkedHashMap<>(bound);
         rest.remove(first);
-        String args = args(a, null, rest, false, first);
+        String args = args(a, null, rest, false, Set.of(first));
         written.add(Json.string(Json.object(lhs).get("variable")));
         return name + " = " + actionName(a) + "(" + args + ")";
     }
@@ -1029,6 +1031,34 @@ public final class Decompiler {
         return String.join(", ", lhs) + " = " + sourceName + "[" + String.join(", ", printed) + "]";
     }
 
+    private String outputs(Data.Action a, Map<String, Object> bound) {
+        if (!rich || !a.unpacks() || a.category() != Category.VARIABLE) return null;
+        List<Data.Arg> outs = a.outputs();
+        List<String> left = new ArrayList<>();
+        List<String> raw = new ArrayList<>();
+        Set<String> skip = new LinkedHashSet<>();
+        int last = -1;
+        for (int i = 0; i < outs.size(); i++) {
+            skip.add(outs.get(i).id());
+            Object v = bound.get(outs.get(i).id());
+            if (v == null) {
+                left.add("_");
+                continue;
+            }
+            String name = plainVariable(v);
+            if (name == null || !(Json.object(v).get("variable") instanceof String n) || !name.equals(varName(n))) return null;
+            left.add(name);
+            raw.add(n);
+            last = i;
+        }
+        if (raw.size() < 2) return null;
+        Map<String, Object> rest = new LinkedHashMap<>(bound);
+        rest.keySet().removeAll(skip);
+        String args = args(a, null, rest, false, skip);
+        written.addAll(raw);
+        return String.join(", ", left.subList(0, last + 1)) + " = " + actionName(a) + "(" + args + ")";
+    }
+
     private String destructure(Map<String, Object> bound) {
         if (!bound.keySet().equals(Set.of("variables", "list"))) return null;
         List<Object> vars = cellsOf(bound.get("variables"));
@@ -1099,12 +1129,12 @@ public final class Decompiler {
         return bound;
     }
 
-    private String args(Data.Action a, List<Object> values, Map<String, Object> bound, boolean statement, String skip) {
+    private String args(Data.Action a, List<Object> values, Map<String, Object> bound, boolean statement, Set<String> skip) {
         List<String> parts = new ArrayList<>();
         boolean positional = !extraFirst(a, skip) && data.named(a.id()) == null;
         for (int i = 0; i < a.args().size(); i++) {
             Data.Arg arg = a.args().get(i);
-            if (arg.id().equals(skip)) continue;
+            if (skip.contains(arg.id())) continue;
             Object v = bound.get(arg.id());
             if (v == null) {
                 positional = false;
@@ -1122,17 +1152,17 @@ public final class Decompiler {
         }
         for (Map.Entry<String, Object> extra : bound.entrySet()) {
             if (a.arg(extra.getKey()) != null || a.setting(extra.getKey()) != null) continue;
-            if (extra.getKey().equals(skip)) continue;
+            if (skip.contains(extra.getKey())) continue;
             String option = enumCall(extra.getValue());
             parts.add(extra.getKey() + ": " + (option != null ? option : rawValue(extra.getValue())));
         }
         return String.join(", ", parts);
     }
 
-    private static boolean extraFirst(Data.Action a, String skip) {
+    private static boolean extraFirst(Data.Action a, Set<String> skip) {
         if (!Wire.IN_PLACE.contains(a.id())) return false;
         Data.Arg first = a.args().get(0);
-        return Data.VARIABLE.equals(first.kind()) && !first.id().equals(skip);
+        return Data.VARIABLE.equals(first.kind()) && !skip.contains(first.id());
     }
 
     private void markWritten(Data.Action a, Data.Arg arg, Object v) {

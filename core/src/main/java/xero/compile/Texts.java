@@ -161,11 +161,51 @@ final class Texts {
             }
             expression();
             space();
+            if (!failed && peek() == ',') {
+                pos++;
+                expression();
+                space();
+            }
             if (!failed && pos < text.length())
                 fail(text.charAt(pos) == ')' ? "в %math лишняя «)»" : "в %math непонятно «" + text.substring(pos, java.lang.Math.min(text.length(), pos + 8)) + "»", pos);
         }
 
         private void expression() {
+            logical();
+            space();
+            if (failed || peek() != '?') return;
+            pos++;
+            expression();
+            space();
+            if (failed) return;
+            if (peek() != ':') { fail("в %math у «?» не хватает «:»", pos); return; }
+            pos++;
+            expression();
+        }
+
+        private void logical() {
+            comparison();
+            while (!failed) {
+                space();
+                if (text.startsWith("&&", pos) || text.startsWith("||", pos)) { pos += 2; comparison(); } else return;
+            }
+        }
+
+        private void comparison() {
+            additive();
+            while (!failed) {
+                space();
+                if (text.startsWith("==", pos) || text.startsWith("!=", pos) || text.startsWith("<=", pos) || text.startsWith(">=", pos)) {
+                    pos += 2;
+                    additive();
+                } else if (peek() == '<' || peek() == '>') {
+                    pos++;
+                    additive();
+                } else return;
+            }
+        }
+
+        private void additive() {
             term();
             while (!failed) {
                 space();
@@ -178,7 +218,8 @@ final class Texts {
             while (!failed) {
                 space();
                 char c = peek();
-                if ((c == '*' || c == '/' || (c == '%' && !placeholderAt(pos)))) { pos++; factor(); } else return;
+                if (text.startsWith("//", pos)) { pos += 2; factor(); }
+                else if ((c == '*' || c == '/' || (c == '%' && !placeholderAt(pos)))) { pos++; factor(); } else return;
             }
         }
 
@@ -190,7 +231,7 @@ final class Texts {
 
         private void unary() {
             space();
-            if (peek() == '-' || peek() == '+') { pos++; unary(); return; }
+            if (peek() == '-' || peek() == '+' || peek() == '!' && !text.startsWith("!=", pos)) { pos++; unary(); return; }
             atom();
         }
 
@@ -215,8 +256,9 @@ final class Texts {
 
         private boolean placeholderAt(int at) {
             int end = at + 1;
+            if (end >= text.length() || !(Character.isLetter(text.charAt(end)) || text.charAt(end) == '_')) return false;
             while (end < text.length() && (Character.isLetterOrDigit(text.charAt(end)) || text.charAt(end) == '_')) end++;
-            return end > at + 1 && end < text.length() && (text.charAt(end) == '(' || text.charAt(end) == '%');
+            return end < text.length() && (text.charAt(end) == '(' || text.charAt(end) == '%');
         }
 
         private void placeholder() {
